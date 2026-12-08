@@ -7,7 +7,7 @@
 
   //////////////////////////////// MODULES /////////////////////////////////
   "modules-left": ["custom/arch", "custom/separator", "hyprland/workspaces", "hyprland/window"],
-  "modules-center": ["clock#date", "custom/separator", "clock#time"],
+  "modules-center": ["custom/date", "custom/separator", "clock#time"],
   "modules-right": [
     "hyprland/language",
     "network",
@@ -87,17 +87,12 @@
         "format": "󰥔 {:%I:%M %p}",
         "tooltip": false
   },
-  "clock#date": {
+  "custom/date": {
         "interval": 60,
-        "format": " {:%a%e %b}", // Icon: calendar-alt
+        "format": " {}", // Icon: calendar-alt
 	      "tooltip": true,
-        "tooltip-format": "<tt><big>{calendar}</big></tt>",
-        "calendar": {
-          "mode": "month",
-          "format": {
-            "today": "<span background='#81A1C1' foreground='#2E3440'><b>{}</b></span>"
-          }
-        },
+        "return-type": "json",
+        "exec": "~/.config/waybar/scripts/date-info.py",
   },
   "custom/power": {
     "format": "⏻",

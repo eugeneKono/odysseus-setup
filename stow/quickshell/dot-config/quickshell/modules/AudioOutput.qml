@@ -7,7 +7,7 @@ import Quickshell.Services.Pipewire
 import Quickshell.Io
 import ".." as Config
 
-// Small anchor window for the popup.
+// HUD-style audio output interface, themed to match the power menu.
 PanelWindow {
     id: root
 
@@ -49,13 +49,24 @@ PanelWindow {
         }
     }
 
+    readonly property QtObject theme: Config.Theme.active
+
     // Layout
-    readonly property int popupMargin: 16
-    readonly property int rowHeight: 40
-    readonly property int volumeHeight: 42
-    readonly property int itemSpacing: 8
-    readonly property int headerHeight: 22
-    readonly property int statusHeight: 14
+    readonly property int popupWidth: 440
+    readonly property int popupOffset: 14
+    readonly property int headerHeight: 52
+    readonly property int rowHeight: 54
+    readonly property int volumeHeight: 56
+    readonly property int itemSpacing: 14
+
+    // PipeWire service status shown in the header.
+    readonly property bool pipewireReady: Pipewire.ready
+    readonly property string pipewireStatus: pipewireReady
+        ? "READY"
+        : "OFFLINE"
+    readonly property color pipewireStatusColor: pipewireReady
+        ? root.theme.green
+        : root.theme.red
 
     // Available audio output devices (sorted A-Z)
     property var audioDevices: Pipewire.nodes.values
@@ -87,18 +98,27 @@ PanelWindow {
             )
         })
 
-    // Calculate popup height
-    readonly property int deviceListHeight:
-        audioDevices.length * rowHeight +
-        Math.max(0, audioDevices.length - 1) * itemSpacing
+    readonly property bool sinkReady:
+        Pipewire.defaultAudioSink !== null &&
+        Pipewire.defaultAudioSink.audio !== null
 
-    readonly property int popupHeight:
-        popupMargin * 2 +
-        headerHeight +
-        statusHeight +
-        volumeHeight +
-        itemSpacing * 3 +
-        deviceListHeight
+    readonly property real volumeLevel: sinkReady
+        ? Pipewire.defaultAudioSink.audio.volume
+        : 0
+
+    readonly property bool muted: sinkReady
+        ? Pipewire.defaultAudioSink.audio.muted
+        : false
+
+    readonly property string volumeIcon: {
+        if (!root.sinkReady || root.muted || root.volumeLevel <= 0)
+            return "󰝑" // nf-md-volume_off
+
+        if (root.volumeLevel < 0.5)
+            return "󰖀" // nf-md-volume_low
+
+        return "󰕾" // nf-md-volume_high
+    }
 
     // IPC controls
     IpcHandler {
@@ -106,6 +126,10 @@ PanelWindow {
 
         function toggle(): void {
             popup.visible = !popup.visible
+        }
+
+        function open(): void {
+            popup.visible = true
         }
 
         function close(): void {
@@ -118,325 +142,807 @@ PanelWindow {
         id: popup
 
         anchor.window: root
-        anchor.rect.x: root.width - width - 14
-        anchor.rect.y: 14
+        anchor.rect.x: root.width - width - root.popupOffset
+        anchor.rect.y: root.popupOffset
 
-        implicitWidth: 350
-        implicitHeight: root.popupHeight
+        implicitWidth: root.popupWidth
+        implicitHeight: layout.implicitHeight
 
         visible: false
         grabFocus: true
         color: "transparent"
 
         Rectangle {
+            id: surface
+
             anchors.fill: parent
 
-            color: Config.Theme.active.background
-            radius: Config.Theme.active.radius
-            border.width: Config.Theme.active.borderWidth
-            border.color: Config.Theme.active.border
+            color: root.theme.background
+            radius: root.theme.radius
             clip: true
 
-            Column {
-                id: contentColumn
+            // Section backgrounds: body darkest, header one step lighter.
+            Rectangle {
+                id: bodyBlock
 
                 anchors.fill: parent
-                anchors.margins: root.popupMargin
-                spacing: root.itemSpacing
+                color: root.theme.background
+            }
 
-                // Title
-                Text {
-                    text: "Audio Output"
-                    color: Config.Theme.active.text
+            Rectangle {
+                id: headerBlock
 
-                    font.pixelSize: Config.Theme.active.titleFontSize
-                    font.bold: true
-                    font.family: Config.Theme.active.fontFamily
+                anchors {
+                    top: parent.top
+                    left: parent.left
+                    right: parent.right
+                }
+                height: root.headerHeight
+                color: root.theme.surface
+            }
+
+            Item {
+                id: layout
+
+                anchors {
+                    top: parent.top
+                    left: parent.left
+                    right: parent.right
                 }
 
-                // PipeWire status
-                Text {
-                    text: "PipeWire ready: " + Pipewire.ready
-                    color: Config.Theme.active.subtext
+                implicitHeight: header.height
+                    + separator.height
+                    + body.implicitHeight
 
-                    font.pixelSize: Config.Theme.active.fontSize
-                    font.family: Config.Theme.active.fontFamily
-                    opacity: 0.7
-                }
+                // Header bar.
+                Item {
+                    id: header
 
-                // Master volume
-                Row {
-                    width: contentColumn.width
-                    height: root.volumeHeight
-                    spacing: 10
+                    width: layout.width
+                    height: root.headerHeight
 
-                    Text {
-                        width: 20
-                        height: parent.height
+                    Row {
+                        anchors {
+                            left: parent.left
+                            leftMargin: 24
+                            verticalCenter: parent.verticalCenter
+                        }
+                        spacing: 10
 
-                        text: "󰕾"
-                        color: Config.Theme.active.text
-                        verticalAlignment: Text.AlignVCenter
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "󰓃" // nf-md-speaker
+                            color: root.theme.accent
 
-                        font.pixelSize: 20
-                        font.bold: true
-                        font.family: Config.Theme.active.fontFamily
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 24
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "AUDIO MENU"
+                            color: root.theme.text
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 21
+                            font.bold: true
+                            font.letterSpacing: 1.4
+                        }
                     }
 
-                    Slider {
-                        id: volumeSlider
+                    Row {
+                        anchors {
+                            right: parent.right
+                            rightMargin: 24
+                            verticalCenter: parent.verticalCenter
+                        }
+                        spacing: 8
 
-                        width: parent.width - 40 - 50
-                        height: parent.height
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "PIPEWIRE -"
+                            color: root.theme.accent
 
-                        from: 0.0
-                        to: 1.0
-                        stepSize: 0.01
-
-                        enabled: Pipewire.defaultAudioSink !== null
-                            && Pipewire.defaultAudioSink.audio !== null
-
-                        value: enabled
-                            ? Pipewire.defaultAudioSink.audio.volume
-                            : 0
-
-                        onMoved: {
-                            const sink = Pipewire.defaultAudioSink
-
-                            if (sink && sink.audio)
-                                sink.audio.volume = value
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 10
+                            font.bold: true
+                            font.letterSpacing: 1.5
                         }
 
-                        WheelHandler {
-                            acceptedDevices:
-                                PointerDevice.Mouse |
-                                PointerDevice.TouchPad
+                        // Animated status dot.
+                        Item {
+                            id: statusIndicator
 
-                            target: null
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 8
+                            height: 8
 
-                            onWheel: function(event) {
-                                if (!volumeSlider.enabled)
-                                    return
-
-                                const delta = event.angleDelta.y
-
-                                if (delta === 0)
-                                    return
-
-                                const step = volumeSlider.stepSize
-                                const newValue = volumeSlider.value
-                                    + (delta > 0 ? step : -step)
-
-                                volumeSlider.value = Math.max(
-                                    volumeSlider.from,
-                                    Math.min(volumeSlider.to, newValue)
-                                )
-
-                                const sink = Pipewire.defaultAudioSink
-
-                                if (sink && sink.audio)
-                                    sink.audio.volume = volumeSlider.value
-
-                                event.accepted = true
-                            }
-                        }
-
-                        // Themed slider background
-                        background: Rectangle {
-                            x: volumeSlider.leftPadding
-                            y: volumeSlider.topPadding
-                                + volumeSlider.availableHeight / 2
-                                - height / 2
-
-                            width: volumeSlider.availableWidth
-                            height: Config.Theme.active.sliderThickness
-                            radius: Config.Theme.active.radius
-                            color: Config.Theme.active.surfaceHover
-
+                            // Pulsing halo.
                             Rectangle {
-                                width: volumeSlider.visualPosition
-                                    * parent.width
-                                height: parent.height
-                                radius: Config.Theme.active.radius
-                                color: Config.Theme.active.accent
+                                id: statusPulse
+
+                                anchors.centerIn: parent
+                                width: 8
+                                height: 8
+                                radius: width / 2
+
+                                color: root.pipewireStatusColor
+                                opacity: 0
+
+                                SequentialAnimation {
+                                    running: popup.visible
+                                    loops: Animation.Infinite
+
+                                    ParallelAnimation {
+                                        NumberAnimation {
+                                            target: statusPulse
+                                            property: "scale"
+                                            from: 1
+                                            to: 2.6
+                                            duration: 1200
+                                            easing.type: Easing.OutCubic
+                                        }
+
+                                        NumberAnimation {
+                                            target: statusPulse
+                                            property: "opacity"
+                                            from: 0.3
+                                            to: 0
+                                            duration: 1200
+                                            easing.type: Easing.OutCubic
+                                        }
+                                    }
+
+                                    PauseAnimation {
+                                        duration: 300
+                                    }
+
+                                    PropertyAction {
+                                        target: statusPulse
+                                        property: "scale"
+                                        value: 1
+                                    }
+
+                                    PropertyAction {
+                                        target: statusPulse
+                                        property: "opacity"
+                                        value: 0.3
+                                    }
+                                }
+                            }
+
+                            // Steady core.
+                            Rectangle {
+                                id: statusDot
+
+                                anchors.centerIn: parent
+                                width: 6
+                                height: 6
+                                radius: width / 2
+
+                                color: root.pipewireStatusColor
+
+                                SequentialAnimation on opacity {
+                                    running: popup.visible
+                                    loops: Animation.Infinite
+
+                                    NumberAnimation {
+                                        from: 1
+                                        to: 0.45
+                                        duration: 700
+                                        easing.type: Easing.InOutQuad
+                                    }
+
+                                    NumberAnimation {
+                                        from: 0.45
+                                        to: 1
+                                        duration: 700
+                                        easing.type: Easing.InOutQuad
+                                    }
+                                }
                             }
                         }
 
-                        // Themed slider handle
-                        handle: Rectangle {
-                            x: volumeSlider.leftPadding
-                                + volumeSlider.visualPosition
-                                * (volumeSlider.availableWidth - width)
-                            y: volumeSlider.topPadding
-                                + volumeSlider.availableHeight / 2
-                                - height / 2
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.pipewireStatus
+                            color: root.pipewireStatusColor
 
-                            width: Config.Theme.active.sliderHandleSize
-                            height: Config.Theme.active.sliderHandleSize
-                            radius: Config.Theme.active.sliderHandleRadius
-                            color: Config.Theme.active.text
-                            border.width: Config.Theme.active.borderWidth
-                            border.color: Config.Theme.active.accent
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 10
+                            font.bold: true
+                            font.letterSpacing: 1.5
                         }
-                    }
-
-                    Text {
-                        width: 50
-                        height: parent.height
-
-                        text: Math.round(volumeSlider.value * 100) + "%"
-                        color: Config.Theme.active.accent
-
-                        horizontalAlignment: Text.AlignRight
-                        verticalAlignment: Text.AlignVCenter
-
-                        font.pixelSize: 18
-                        font.bold: true
-                        font.family: Config.Theme.active.fontFamily
                     }
                 }
 
-                // Output device list
-                Repeater {
-                    id: deviceRepeater
+                // Header/body separation line.
+                Item {
+                    id: separator
 
-                    model: popup.visible ? root.audioDevices : []
+                    anchors.top: header.bottom
+                    width: layout.width
+                    height: 2
 
-                    delegate: Rectangle {
-                        id: deviceRow
+                    Rectangle {
+                        anchors.fill: parent
+                        color: root.theme.accent
+                        opacity: 1.0
+                    }
+                }
 
-                        required property var modelData
+                // Dialog body
+                Column {
+                    id: body
 
-                        readonly property bool isSelected:
-                            Pipewire.defaultAudioSink === modelData
+                    anchors {
+                        top: separator.bottom
+                        left: parent.left
+                        right: parent.right
+                        leftMargin: 24
+                        rightMargin: 24
+                    }
 
-                        property bool isHovered: false
+                    topPadding: 16
+                    bottomPadding: 24
+                    spacing: root.itemSpacing
 
-                        // Device icon selection
-                        readonly property string deviceIcon: {
-                            const name = (
-                                (modelData.description || "") + " " +
-                                (modelData.name || "")
-                            ).toLowerCase()
+                    // Master volume block.
+                    Rectangle {
+                        id: volumeBlock
 
-                            if (name.includes("headphone") ||
-                                name.includes("headset") ||
-                                name.includes("earbud") ||
-                                name.includes("earphone")) {
-                                return "󰋋"
+                        width: body.width
+                        height: root.volumeHeight
+
+                        radius: root.theme.radius
+                        color: "transparent"
+
+                        // Subtle accent wash from top to bottom.
+                        gradient: Gradient {
+                            GradientStop {
+                                position: 0.0
+                                color: Qt.rgba(
+                                    root.theme.accent.r,
+                                    root.theme.accent.g,
+                                    root.theme.accent.b,
+                                    0.07
+                                )
                             }
 
-                            if (name.includes("usb")) {
-                                return "󰋋"
+                            GradientStop {
+                                position: 1.0
+                                color: Qt.rgba(1, 1, 1, 0.01)
                             }
-
-                            if (name.includes("bluetooth") ||
-                                name.includes("bluez")) {
-                                return "󰂯"
-                            }
-
-                            if (name.includes("hdmi") ||
-                                name.includes("displayport") ||
-                                name.includes("display port")) {
-                                return "󰡁"
-                            }
-
-                            if (name.includes("speaker") ||
-                                name.includes("analog") ||
-                                name.includes("built-in") ||
-                                name.includes("built in")) {
-                                return "󰓃"
-                            }
-
-                            return "󰓃"
                         }
-
-                        width: contentColumn.width
-                        height: root.rowHeight
-
-                        color: isSelected
-                            ? Config.Theme.active.accent
-                            : (isHovered
-                                ? Config.Theme.active.surfaceHover
-                                : Config.Theme.active.surface)
-
-                        border.width: isSelected
-                            ? Config.Theme.active.borderWidth
-                            : 0
-
-                        border.color: Config.Theme.active.border
-
-                        radius: Config.Theme.active.radius
 
                         Row {
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 8
-                            spacing: 10
+                            anchors {
+                                fill: parent
+                                leftMargin: 16
+                                rightMargin: 16
+                            }
+                            spacing: 14
 
-                            // Device icon
                             Text {
-                                width: 22
+                                width: 24
                                 height: parent.height
 
-                                text: deviceRow.deviceIcon
-
-                                color: deviceRow.isSelected
-                                    ? Config.Theme.active.background
-                                    : Config.Theme.active.accent
-
+                                text: root.volumeIcon
+                                color: root.theme.accent
+                                opacity: 0.9
                                 verticalAlignment: Text.AlignVCenter
                                 horizontalAlignment: Text.AlignHCenter
 
-                                font.pixelSize: 18
-                                font.family: Config.Theme.active.fontFamily
+                                font.pixelSize: 20
+                                font.family: root.theme.fontFamily
+
+                                Behavior on color {
+                                    ColorAnimation {
+                                        duration: 120
+                                    }
+                                }
                             }
 
-                            // Device name
-                            Text {
-                                width: parent.width - 32
+                            Slider {
+                                id: volumeSlider
+
+                                width: parent.width - 24 - 52 - 28
                                 height: parent.height
+
+                                from: 0.0
+                                to: 1.0
+                                stepSize: 0.01
+
+                                enabled: root.sinkReady
+
+                                value: enabled
+                                    ? Pipewire.defaultAudioSink.audio.volume
+                                    : 0
+
+                                onMoved: {
+                                    const sink = Pipewire.defaultAudioSink
+
+                                    if (sink && sink.audio)
+                                        sink.audio.volume = value
+                                }
+
+                                WheelHandler {
+                                    acceptedDevices:
+                                        PointerDevice.Mouse |
+                                        PointerDevice.TouchPad
+
+                                    target: null
+
+                                    onWheel: function(event) {
+                                        if (!volumeSlider.enabled)
+                                            return
+
+                                        const delta = event.angleDelta.y
+
+                                        if (delta === 0)
+                                            return
+
+                                        const step = volumeSlider.stepSize
+                                        const newValue = volumeSlider.value
+                                            + (delta > 0 ? step : -step)
+
+                                        volumeSlider.value = Math.max(
+                                            volumeSlider.from,
+                                            Math.min(
+                                                volumeSlider.to,
+                                                newValue
+                                            )
+                                        )
+
+                                        const sink =
+                                            Pipewire.defaultAudioSink
+
+                                        if (sink && sink.audio)
+                                            sink.audio.volume =
+                                                volumeSlider.value
+
+                                        event.accepted = true
+                                    }
+                                }
+
+                                // Themed slider background
+                                background: Rectangle {
+                                    x: volumeSlider.leftPadding
+                                    y: volumeSlider.topPadding
+                                        + volumeSlider.availableHeight / 2
+                                        - height / 2
+
+                                    width: volumeSlider.availableWidth
+                                    height: root.theme.sliderThickness
+                                    radius: root.theme.radius
+                                    color: root.theme.surfaceHover
+
+                                    Rectangle {
+                                        width: volumeSlider.visualPosition
+                                            * parent.width
+                                        height: parent.height
+                                        radius: root.theme.radius
+                                        color: root.theme.accent
+                                    }
+                                }
+
+                                // Themed slider handle
+                                handle: Rectangle {
+                                    x: volumeSlider.leftPadding
+                                        + volumeSlider.visualPosition
+                                        * (volumeSlider.availableWidth
+                                            - width)
+                                    y: volumeSlider.topPadding
+                                        + volumeSlider.availableHeight / 2
+                                        - height / 2
+
+                                    width: root.theme.sliderHandleSize
+                                    height: root.theme.sliderHandleSize
+                                    radius: root.theme.radius
+                                    color: root.theme.background
+                                    border.width: 2
+                                    border.color: root.theme.accent
+                                }
+                            }
+
+                            Text {
+                                width: 52
+                                height: parent.height
+
+                                text: root.muted
+                                    ? "MUTE"
+                                    : Math.round(volumeSlider.value * 100)
+                                        + "%"
+
+                                color: root.theme.accent
+                                opacity: volumeSlider.enabled ? 1 : 0.4
+
+                                horizontalAlignment: Text.AlignRight
+                                verticalAlignment: Text.AlignVCenter
+
+                                font.pixelSize: 16
+                                font.bold: true
+                                font.family: root.theme.fontFamily
+                                font.letterSpacing: 1.0
+                            }
+                        }
+                    }
+
+                    // Output device section label.
+                    Item {
+                        id: sectionLabel
+
+                        width: body.width
+                        height: 16
+
+                        Text {
+                            id: sectionLabelText
+
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            text: "OUTPUT DEVICES"
+                            color: root.theme.textSubtle
+                            opacity: 0.55
+
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 9
+                            font.bold: true
+                            font.letterSpacing: 1.6
+                        }
+
+                        Rectangle {
+                            anchors {
+                                left: sectionLabelText.right
+                                leftMargin: 12
+                                right: parent.right
+                                verticalCenter: parent.verticalCenter
+                            }
+                            height: 1
+
+                            color: root.theme.accent
+                            opacity: 0.18
+                        }
+                    }
+
+                    // Output device list
+                    Repeater {
+                        id: deviceRepeater
+
+                        model: popup.visible ? root.audioDevices : []
+
+                        delegate: Rectangle {
+                            id: deviceRow
+
+                            required property int index
+                            required property var modelData
+
+                            readonly property bool isSelected:
+                                Pipewire.defaultAudioSink === modelData
+
+                            property bool isHovered: false
+
+                            readonly property bool highlighted:
+                                isSelected || isHovered
+
+                            // Device icon selection
+                            readonly property string deviceIcon: {
+                                const name = (
+                                    (modelData.description || "") + " " +
+                                    (modelData.name || "")
+                                ).toLowerCase()
+
+                                if (name.includes("headphone") ||
+                                    name.includes("headset") ||
+                                    name.includes("earbud") ||
+                                    name.includes("earphone")) {
+                                    return "󰋋" // nf-md-headphones
+                                }
+
+                                if (name.includes("usb")) {
+                                    return "󰋋" // nf-md-headphones
+                                }
+
+                                if (name.includes("bluetooth") ||
+                                    name.includes("bluez")) {
+                                    return "󰂯" // nf-md-bluetooth
+                                }
+
+                                if (name.includes("hdmi") ||
+                                    name.includes("displayport") ||
+                                    name.includes("display port")) {
+                                    return "󰡁" // nf-md-monitor_speaker
+                                }
+
+                                if (name.includes("speaker") ||
+                                    name.includes("analog") ||
+                                    name.includes("built-in") ||
+                                    name.includes("built in")) {
+                                    return "󰓃" // nf-md-speaker
+                                }
+
+                                return "󰓃" // nf-md-speaker
+                            }
+
+                            width: body.width
+                            height: root.rowHeight
+
+                            radius: root.theme.radius
+                            color: highlighted
+                                ? Qt.rgba(
+                                    root.theme.accent.r,
+                                    root.theme.accent.g,
+                                    root.theme.accent.b,
+                                    0.10
+                                )
+                                : Qt.rgba(1, 1, 1, 0.015)
+                            border.width: 2
+                            border.color: highlighted
+                                ? root.theme.accent
+                                : Qt.rgba(
+                                    root.theme.accent.r,
+                                    root.theme.accent.g,
+                                    root.theme.accent.b,
+                                    0.16
+                                )
+
+                            Behavior on color {
+                                ColorAnimation {
+                                    duration: 120
+                                }
+                            }
+
+                            Behavior on border.color {
+                                ColorAnimation {
+                                    duration: 120
+                                }
+                            }
+
+                            MouseArea {
+                                id: hoverArea
+
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+
+                                onEntered: deviceRow.isHovered = true
+                                onExited: deviceRow.isHovered = false
+
+                                onClicked: {
+                                    deviceRow.isHovered = false
+                                    Pipewire.preferredDefaultAudioSink =
+                                        modelData
+                                    popup.visible = false
+                                }
+                            }
+
+                            // Highlighted top edge.
+                            Rectangle {
+                                anchors {
+                                    top: parent.top
+                                    left: parent.left
+                                    right: parent.right
+                                }
+                                height: 2
+
+                                color: root.theme.accent
+                                opacity: deviceRow.highlighted ? 1 : 0
+
+                                Behavior on opacity {
+                                    NumberAnimation {
+                                        duration: 120
+                                    }
+                                }
+                            }
+
+                            // Index tag.
+                            Text {
+                                id: indexTag
+
+                                anchors {
+                                    left: parent.left
+                                    verticalCenter: parent.verticalCenter
+                                    leftMargin: 16
+                                }
+
+                                text: "0" + (deviceRow.index + 1)
+                                color: deviceRow.highlighted
+                                    ? root.theme.accent
+                                    : root.theme.textSubtle
+                                opacity: deviceRow.highlighted ? 0.9 : 0.3
+
+                                font.family: root.theme.fontFamily
+                                font.pixelSize: 10
+                                font.letterSpacing: 1.2
+                            }
+
+                            // Device icon.
+                            Text {
+                                id: deviceIconText
+
+                                anchors {
+                                    left: indexTag.right
+                                    leftMargin: 12
+                                    verticalCenter: parent.verticalCenter
+                                }
+
+                                width: 24
+
+                                text: deviceRow.deviceIcon
+                                color: root.theme.accent
+                                opacity: deviceRow.highlighted ? 1 : 0.75
+
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+
+                                font.pixelSize: 19
+                                font.family: root.theme.fontFamily
+
+                                Behavior on opacity {
+                                    NumberAnimation {
+                                        duration: 120
+                                    }
+                                }
+                            }
+
+                            // Active badge / status marker.
+                            Item {
+                                id: rowStatus
+
+                                anchors {
+                                    right: parent.right
+                                    verticalCenter: parent.verticalCenter
+                                    rightMargin: 16
+                                }
+
+                                width: deviceRow.isSelected ? 54 : 6
+                                height: 18
+
+                                Rectangle {
+                                    id: activeBadge
+
+                                    anchors.fill: parent
+                                    visible: deviceRow.isSelected
+
+                                    radius: root.theme.radius
+                                    color: Qt.rgba(
+                                        root.theme.accent.r,
+                                        root.theme.accent.g,
+                                        root.theme.accent.b,
+                                        0.12
+                                    )
+                                    border.width: 1
+                                    border.color: root.theme.accent
+
+                                    Text {
+                                        anchors.centerIn: parent
+
+                                        text: "ACTIVE"
+                                        color: root.theme.accent
+
+                                        font.family: root.theme.fontFamily
+                                        font.pixelSize: 8
+                                        font.bold: true
+                                        font.letterSpacing: 1.2
+                                    }
+                                }
+
+                                Rectangle {
+                                    id: statusSquare
+
+                                    visible: !deviceRow.isSelected
+
+                                    anchors {
+                                        right: parent.right
+                                        verticalCenter: parent.verticalCenter
+                                    }
+
+                                    width: 6
+                                    height: 6
+
+                                    color: deviceRow.highlighted
+                                        ? root.theme.accent
+                                        : "transparent"
+                                    border.width: 1
+                                    border.color: deviceRow.highlighted
+                                        ? root.theme.accent
+                                        : Qt.rgba(
+                                            root.theme.accent.r,
+                                            root.theme.accent.g,
+                                            root.theme.accent.b,
+                                            0.3
+                                        )
+
+                                    Behavior on color {
+                                        ColorAnimation {
+                                            duration: 120
+                                        }
+                                    }
+
+                                    Behavior on border.color {
+                                        ColorAnimation {
+                                            duration: 120
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Device name.
+                            Text {
+                                anchors {
+                                    left: deviceIconText.right
+                                    leftMargin: 12
+                                    right: rowStatus.left
+                                    rightMargin: 12
+                                    verticalCenter: parent.verticalCenter
+                                }
 
                                 text: deviceRow.modelData.description
                                     || deviceRow.modelData.name
                                     || "Unknown device"
 
-                                color: deviceRow.isSelected
-                                    ? Config.Theme.active.background
-                                    : Config.Theme.active.text
-
-                                verticalAlignment: Text.AlignVCenter
+                                color: deviceRow.highlighted
+                                    ? root.theme.text
+                                    : root.theme.textMuted
                                 elide: Text.ElideRight
 
-                                font.pixelSize: Config.Theme.active.fontSize
-                                font.family: Config.Theme.active.fontFamily
+                                font.pixelSize: 13
+                                font.family: root.theme.fontFamily
                                 font.bold: deviceRow.isSelected
-                            }
-                        }
+                                font.letterSpacing: 0.3
 
-                        MouseArea {
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-
-                            onEntered: {
-                                deviceRow.isHovered = true
-                            }
-
-                            onExited: {
-                                deviceRow.isHovered = false
-                            }
-
-                            onClicked: {
-                                deviceRow.isHovered = false
-                                Pipewire.preferredDefaultAudioSink = modelData
-                                popup.visible = false
+                                Behavior on color {
+                                    ColorAnimation {
+                                        duration: 120
+                                    }
+                                }
                             }
                         }
                     }
+
+                    // Empty state.
+                    Text {
+                        width: body.width
+                        height: 40
+
+                        text: "NO OUTPUT DEVICES"
+                        color: root.theme.textSubtle
+                        opacity: 0.4
+                        visible: deviceRepeater.count === 0
+
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 10
+                        font.bold: true
+                        font.letterSpacing: 1.5
+                    }
+
+                }
+            }
+
+            // Crisp frame drawn above the section backgrounds.
+            Rectangle {
+                id: frame
+
+                anchors.fill: parent
+                color: "transparent"
+                radius: root.theme.radius
+                border.width: 2
+                border.color: root.theme.accent
+            }
+        }
+
+        // Keyboard handling.
+        Item {
+            anchors.fill: parent
+            focus: true
+
+            Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Escape) {
+                    popup.visible = false
+                    event.accepted = true
                 }
             }
         }
     }
 }
-

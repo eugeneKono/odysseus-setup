@@ -98,6 +98,90 @@ PanelWindow {
             )
         })
 
+    // Last selected output device, persisted across restarts.
+    readonly property string sinkStatePath:
+        Quickshell.statePath("audio-output.json")
+
+    readonly property string savedSinkName:
+        sinkFile.adapter
+            ? sinkFile.adapter.sinkName
+            : ""
+
+    // Saved sink restore runs once, briefly after startup.
+    property bool savedSinkRestored: false
+    property bool userPickedSink: false
+    property int restoreAttempts: 0
+
+    function tryRestoreSavedSink() {
+        if (root.savedSinkRestored || root.userPickedSink)
+            return
+
+        const name = root.savedSinkName
+
+        if (!name || !Pipewire.ready)
+            return
+
+        const match = root.audioDevices.find(
+            device => device.name === name
+        )
+
+        // The device may still be enumerating; the retry timer will
+        // try again until the restore window closes.
+        if (!match)
+            return
+
+        root.savedSinkRestored = true
+        restoreTimer.stop()
+
+        const current = Pipewire.preferredDefaultAudioSink
+
+        if (!current || current.name !== match.name)
+            Pipewire.preferredDefaultAudioSink = match
+    }
+
+    function rememberSelectedSink(node) {
+        if (!node || !node.name)
+            return
+
+        root.userPickedSink = true
+        sinkFile.adapter.sinkName = node.name
+        sinkFile.writeAdapter()
+    }
+
+    FileView {
+        id: sinkFile
+
+        path: root.sinkStatePath
+        printErrors: false
+        preload: true
+
+        onLoaded: root.tryRestoreSavedSink()
+
+        JsonAdapter {
+            property string sinkName: ""
+        }
+    }
+
+    Timer {
+        id: restoreTimer
+
+        // Give late-appearing sinks (USB/Bluetooth) a grace period.
+        interval: 1000
+        repeat: true
+        running: !root.savedSinkRestored
+            && !root.userPickedSink
+            && root.savedSinkName.length > 0
+            && Pipewire.ready
+            && root.restoreAttempts < 30
+
+        onTriggered: {
+            root.restoreAttempts += 1
+            root.tryRestoreSavedSink()
+        }
+    }
+
+    Component.onCompleted: root.tryRestoreSavedSink()
+
     readonly property bool sinkReady:
         Pipewire.defaultAudioSink !== null &&
         Pipewire.defaultAudioSink.audio !== null
@@ -710,6 +794,7 @@ PanelWindow {
                                     deviceRow.isHovered = false
                                     Pipewire.preferredDefaultAudioSink =
                                         modelData
+                                    root.rememberSelectedSink(modelData)
                                     popup.visible = false
                                 }
                             }
